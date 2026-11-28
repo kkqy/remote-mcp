@@ -36,7 +36,7 @@ git push origin v1.2.3
 
 ## Docker 部署
 
-仓库提供 [`Dockerfile`](Dockerfile) 和 [`compose.yaml`](compose.yaml)，镜像包含服务端与 `remote-mcp-transfer`，支持 Linux amd64/arm64。运行环境保留 `/bin/sh`、Bash、完整的 `/bin/ps`、CA 证书和 Python 3（`python3` 与 `python` 均可调用）；默认账号为 `10001:10001`，工作目录为 `/workspace`。额外调试工具或语言运行时需按需制作派生镜像。
+仓库提供 [`Dockerfile`](Dockerfile) 和 [`compose.yaml`](compose.yaml)，镜像包含服务端与 `remote-mcp-transfer`，支持 Linux amd64/arm64。运行环境保留 `/bin/sh`、Bash、完整的 `/bin/ps`、CA 证书和 Python 3（`python3` 与 `python` 均可调用）；默认使用 Debian 镜像的 root 账号，工作目录为 `/workspace`。额外调试工具或语言运行时需按需制作派生镜像。
 
 ### 自动发布到 GHCR
 
@@ -64,18 +64,16 @@ unset GHCR_READ_TOKEN
 
 主要部署目标是 Linux Docker Engine。`network_mode: host` 直接共享宿主网络，不配置 `ports` 或独立 `networks`。MCP 监听端口以及工具创建的转发端口直接占用宿主端口，需避开端口冲突。host 模式也让容器能够连接宿主回环地址服务。Docker Desktop 的 host 网络支持依赖其版本与配置，本模板未在该环境验收。
 
-将 `compose.yaml` 放入部署目录；先创建挂载目录并准备 `.env`。以下命令把容器 UID/GID 设为当前 Linux 账号，使它能写入当前账号创建的 `data`：
+将 `compose.yaml` 放入部署目录，在该目录中创建挂载目录并准备 `.env`。
 
 ```sh
-mkdir -p data
 umask 077
+mkdir -p data tmp
 cat > .env <<EOF
 REMOTE_MCP_IMAGE=ghcr.io/kkqy/remote-mcp:latest
 REMOTE_MCP_LISTEN=0.0.0.0:8080
 REMOTE_MCP_TOKEN=replace-with-a-random-ascii-token
 REMOTE_MCP_DATA_DIR=./data
-REMOTE_MCP_UID=$(id -u)
-REMOTE_MCP_GID=$(id -g)
 EOF
 # 将上面的 Token 替换为自己的随机值，再启动。
 docker compose config --quiet
@@ -84,7 +82,7 @@ docker compose up -d
 docker compose logs --tail=100 remote-mcp
 ```
 
-建议使用符合调试需要的普通 Linux 账号执行准备命令。模板默认 UID/GID 是 `10001:10001`，也可保留默认值并提前给该 UID/GID 授予挂载目录的写权限。目录映射使用 `${REMOTE_MCP_DATA_DIR:-./data}:/workspace` 简写；目录不存在时 Compose 会自动创建，但其属主可能与容器运行账号不同，建议按上面的命令提前创建。镜像入口会在挂载目录内创建 `.tmp`，权限不足时启动失败。启用 SELinux 的宿主还需按宿主策略为挂载目录配置合适的容器访问标签。
+部署目录下的 `./tmp` 单独挂载到容器的 `/workspace/.tmp`。如需沿用自定义账号，请在 Compose 服务中设置 `user: "UID:GID"`，将 UID 和 GID 换成实际数字，并确保该账号能写入两个挂载目录。启用 SELinux 的宿主还需按宿主策略为挂载目录配置合适的容器访问标签。
 
 | 变量 | 默认值 | 作用 |
 | --- | --- | --- |
@@ -92,7 +90,6 @@ docker compose logs --tail=100 remote-mcp
 | `REMOTE_MCP_LISTEN` | `0.0.0.0:8080` | 传入服务 `--listen`；仅本机访问可用 `127.0.0.1:8080` |
 | `REMOTE_MCP_TOKEN` | 空 | 空值允许匿名访问，非空值启用 Bearer 鉴权 |
 | `REMOTE_MCP_DATA_DIR` | `./data` | 持久宿主目录，容器内对应 `/workspace` |
-| `REMOTE_MCP_UID` / `REMOTE_MCP_GID` | `10001` / `10001` | 运行账号，需能写入挂载目录 |
 
 Token 沿用应用原有语义：为空时任何能连接 MCP 入口的客户端都可使用容器运行账号的文件和命令权限。按需要使用内网/VPN、防火墙与 Token；Token 本身不加密 HTTP 链路。启动日志中的客户端配置会包含已配置的 Token，应按凭据保管；不要公开 `.env` 或完整启动日志。
 

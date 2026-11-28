@@ -37,7 +37,6 @@ def check_compose():
         "REMOTE_MCP_LISTEN": "127.0.0.1:18080",
         "REMOTE_MCP_TOKEN": "compose-smoke-token",
         "REMOTE_MCP_DATA_DIR": str(Path(".tmp").resolve()),
-        "REMOTE_MCP_UID": "1234", "REMOTE_MCP_GID": "2345",
     }):
         configured = json.loads(docker(
             "compose", "--env-file", "/dev/null", "config", "--format", "json",
@@ -49,7 +48,7 @@ def check_compose():
         assert configured["command"] == ["--listen", overrides.get("REMOTE_MCP_LISTEN", "0.0.0.0:8080")]
         assert configured["environment"]["REMOTE_MCP_TOKEN"] == overrides.get("REMOTE_MCP_TOKEN", "")
         assert configured["image"] == overrides.get("REMOTE_MCP_IMAGE", "ghcr.io/kkqy/remote-mcp:latest")
-        assert configured["user"] == ("1234:2345" if overrides else "10001:10001")
+        assert not configured.get("user")
         assert configured["volumes"][0]["target"] == "/workspace"
         expected = overrides.get("REMOTE_MCP_DATA_DIR", str(Path("data").resolve()))
         assert configured["volumes"][0]["source"] == expected
@@ -187,7 +186,7 @@ def main():
     args = parser.parse_args()
     check_compose()
     config = json.loads(docker("image", "inspect", args.image).stdout)[0]["Config"]
-    assert config["User"] == "10001:10001" and config["WorkingDir"] == "/workspace"
+    assert not config.get("User") and config["WorkingDir"] == "/workspace"
     base = Path(".tmp/docker-smoke").resolve()
     base.mkdir(parents=True, exist_ok=True)
     for token in ("container-smoke-" + uuid.uuid4().hex, ""):
