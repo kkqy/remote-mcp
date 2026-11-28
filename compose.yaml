@@ -1,5 +1,6 @@
 services:
   remote-mcp:
+    container_name: remote-mcp
     image: ${REMOTE_MCP_IMAGE:-ghcr.io/kkqy/remote-mcp:latest}
     network_mode: host
     init: true
