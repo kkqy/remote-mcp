@@ -216,3 +216,33 @@
 ### Next Steps
 
 - 远端推送后由 CI 验证 arm64 构建及实际 GHCR 发布
+
+
+## Session 8: 启动时自动获取公网 IP 并生成 OpenCode 配置
+<!-- trellis-session: v=2 fp=e09cba628a6d2b55 -->
+
+**Date**: 2026-12-14
+**Task**: 启动时自动获取公网 IP 并生成 OpenCode 配置
+**Branch**: `main`
+
+### Summary
+
+用户确认默认开启公网查询。启动后先提供本地服务，再按监听地址族查询一次公网出口，保留本机配置并去重。仅回环与 --public-ip=false 跳过查询。
+
+### Main Changes
+
+- 同步启动参数、说明文档和 MCP 输出契约。查询超时为两秒，失败不会中断服务。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `60e0b4f` | feat: 启动时自动查询公网 IP 并输出 OpenCode 连接配置 |
+
+### Testing
+
+- [OK] Linux amd64 的相关 go vet、定向测试和竞态测试通过，使用查询替身和真实回环 MCP 初始化验证服务可用性，未访问真实 ipify。
+
+### Status
+
+[OK] **Completed**
