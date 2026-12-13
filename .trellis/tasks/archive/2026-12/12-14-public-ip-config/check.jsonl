@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"验证地址枚举、离线测试与配置的独立解码。"}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"检查启动配置中的凭据、地址去重和日志边界。"}
+{"file":".trellis/spec/backend/mcp-contracts.md","reason":"核对协议、实际端口和鉴权兼容性。"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"验证查询失败不影响服务及原有配置。"}
