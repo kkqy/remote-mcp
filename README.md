@@ -104,7 +104,9 @@ Once the listener is ready, stdout prints a complete OpenCode configuration for 
 
 VPN addresses receive separate configurations when available. **Choose a configuration reachable from your agent**; all listed addresses belong to the same service. Each block is a separate JSON object; concatenating them does not produce a single JSON document. Anonymous mode omits `headers` entirely. With authentication enabled, the configuration adds `"headers": {"Authorization": "Bearer <current token>"}` containing the actual token, so treat it as a credential. Explanatory messages in English and regular logs go to stderr. Regular logs do not record tokens, environment variable values, file contents, or terminal input/output.
 
-When listening on all interfaces, the address list excludes disabled interfaces, loopback, unspecified, multicast, and IPv6 link-local addresses. Binding to a single IP shows only that address; an explicit loopback binding is labeled as local-only. If interface enumeration fails, the service keeps running and prompts you to configure the client manually, without using `0.0.0.0` or `::` as a connection URL. Listing an interface address does not establish routing, firewall access, or certificate trust on the agent side.
+When listening on all interfaces, the address list excludes disabled interfaces, loopback, unspecified, multicast, and IPv6 link-local addresses. An explicit loopback binding is labeled as local-only. If interface enumeration fails, the service keeps running without using `0.0.0.0` or `::` as a connection URL. Listing an interface address does not establish routing, firewall access, or certificate trust on the agent side.
+
+[公网连接配置（默认通过 ipify 查询公网 IP，使用 `--public-ip=false` 关闭）](README.zh-CN.md#公网连接配置)
 
 The configuration uses the [OpenCode remote MCP format](https://opencode.ai/docs/mcp-servers/#remote): `mcp` is the top-level key, the server type is `remote`, `enabled: true` enables the connection, and `oauth: false` disables the OAuth flow that this service does not provide. Merge one JSON block into your project or user `opencode.json`. For an existing configuration, merge only the `mcp.remote-mcp` entry and preserve other settings. Restart OpenCode, then use `opencode mcp list` to check the status. This format corresponds to OpenCode 1.18.34; it is not a universal configuration file defined by the MCP protocol. Other clients must map the same URL and optional Authorization value to their own configuration format. Clients must support Streamable HTTP and protocol version **2025-11-25**, plus Bearer tokens when authentication is enabled. The service provides no adapters for stdio, legacy SSE, or OAuth autodiscovery, and compatibility with every agent product has not been verified.
 
@@ -200,6 +202,7 @@ Run `remote-mcp --help` for all options. Sizes are in bytes, and durations use G
 | Option | Default |
 | --- | --- |
 | `--listen` | `0.0.0.0:8080` |
+| `--public-ip` | `true` |
 | `--max-body-bytes` | 1048576 (1 MiB) |
 | `--max-file-bytes` | 4294967296 (4 GiB) |
 | `--chunk-bytes` | 262144 (256 KiB) |

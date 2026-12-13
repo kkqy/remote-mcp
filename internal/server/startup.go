@@ -97,7 +97,10 @@ type ClientConfig struct {
 	Servers map[string]ClientEntry `json:"mcp"`
 }
 
-func WriteStartup(out, diagnostics io.Writer, bound *net.TCPAddr, secure bool, token string, enumerate Enumerate) error {
+const configHint = "Each JSON block below is an alternative OpenCode configuration for the same service. Choose one reachable by your agent and merge it into opencode.json."
+
+// WriteStartup 返回已输出的地址，供公网配置去重。
+func WriteStartup(out, diagnostics io.Writer, bound *net.TCPAddr, secure bool, token string, enumerate Enumerate) ([]netip.Addr, error) {
 	if token == "" {
 		fmt.Fprintln(diagnostics, "No token configured; anonymous access is allowed.")
 	} else {
@@ -106,32 +109,39 @@ func WriteStartup(out, diagnostics io.Writer, bound *net.TCPAddr, secure bool, t
 	addresses, err := CandidateAddresses(bound, enumerate)
 	if err != nil {
 		fmt.Fprintln(diagnostics, "Unable to enumerate local addresses; service is listening. Configure the connection address manually.")
-		return nil
+		return nil, nil
 	}
 	if len(addresses) == 0 {
 		fmt.Fprintln(diagnostics, "No matching address to display; service is listening. Check network interfaces and bind settings.")
-		return nil
+		return nil, nil
 	}
+	fmt.Fprintln(diagnostics, configHint)
+	for _, ip := range addresses {
+		if ip.IsLoopback() {
+			fmt.Fprintln(diagnostics, "Loopback addresses are for local connections only.")
+		}
+		if err := writeClientConfig(out, ip, bound.Port, secure, token); err != nil {
+			return nil, err
+		}
+	}
+	return addresses, nil
+}
+
+func writeClientConfig(out io.Writer, ip netip.Addr, port int, secure bool, token string) error {
 	scheme := "http"
 	if secure {
 		scheme = "https"
 	}
+	endpoint := url.URL{Scheme: scheme, Host: net.JoinHostPort(ip.String(), strconv.Itoa(port)), Path: "/mcp"}
+	entry := ClientEntry{Type: "remote", URL: endpoint.String(), Enabled: true, OAuth: false}
+	if token != "" {
+		entry.Headers = map[string]string{"Authorization": "Bearer " + token}
+	}
+	conf := ClientConfig{Schema: "https://opencode.ai/config.json", Servers: map[string]ClientEntry{"remote-mcp": entry}}
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
-	fmt.Fprintln(diagnostics, "Each JSON block below is an alternative OpenCode configuration for the same service. Choose one reachable by your agent and merge it into opencode.json.")
-	for _, ip := range addresses {
-		endpoint := url.URL{Scheme: scheme, Host: net.JoinHostPort(ip.String(), strconv.Itoa(bound.Port)), Path: "/mcp"}
-		if ip.IsLoopback() {
-			fmt.Fprintln(diagnostics, "Loopback addresses are for local connections only.")
-		}
-		entry := ClientEntry{Type: "remote", URL: endpoint.String(), Enabled: true, OAuth: false}
-		if token != "" {
-			entry.Headers = map[string]string{"Authorization": "Bearer " + token}
-		}
-		conf := ClientConfig{Schema: "https://opencode.ai/config.json", Servers: map[string]ClientEntry{"remote-mcp": entry}}
-		if err := enc.Encode(conf); err != nil {
-			return fmt.Errorf("Failed to write startup configuration")
-		}
+	if err := enc.Encode(conf); err != nil {
+		return fmt.Errorf("Failed to write startup configuration")
 	}
 	return nil
 }

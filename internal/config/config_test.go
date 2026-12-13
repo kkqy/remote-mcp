@@ -49,6 +49,12 @@ func TestParseAndValidation(t *testing.T) {
 	if c.Listen != "0.0.0.0:8080" || c.MaxBodyBytes != 1<<20 {
 		t.Fatal(c.Listen, c.MaxBodyBytes)
 	}
+	if !c.PublicIP {
+		t.Fatal("应默认开启公网 IP 查询")
+	}
+	if disabled, err := Parse([]string{"--public-ip=false"}, &diagnostic); err != nil || disabled.PublicIP {
+		t.Fatal("应允许显式关闭公网 IP 查询", err)
+	}
 	if _, err := Parse([]string{"--max-body-bytes", "fictional-test-secret"}, &diagnostic); err == nil || strings.Contains(err.Error(), "fictional-test-secret") || strings.Contains(diagnostic.String(), "fictional-test-secret") {
 		t.Fatal("解析错误未脱敏")
 	}

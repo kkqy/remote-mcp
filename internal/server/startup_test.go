@@ -29,7 +29,7 @@ func TestStartupCandidates(t *testing.T) {
 	}
 	var out, diag bytes.Buffer
 	token := "test-quote-\"-slash-\\"
-	if err := WriteStartup(&out, &diag, &net.TCPAddr{IP: net.IPv4zero, Port: 1234}, false, token, enum); err != nil {
+	if _, err := WriteStartup(&out, &diag, &net.TCPAddr{IP: net.IPv4zero, Port: 1234}, false, token, enum); err != nil {
 		t.Fatal(err)
 	}
 	dec := json.NewDecoder(&out)
@@ -47,7 +47,7 @@ func TestStartupCandidates(t *testing.T) {
 		t.Fatal("日志泄露Token")
 	}
 	out.Reset()
-	if err := WriteStartup(&out, &diag, &net.TCPAddr{IP: net.ParseIP("2001:db8::2"), Port: 443}, true, token, enum); err != nil {
+	if _, err := WriteStartup(&out, &diag, &net.TCPAddr{IP: net.ParseIP("2001:db8::2"), Port: 443}, true, token, enum); err != nil {
 		t.Fatal(err)
 	}
 	entry := decodeOpenCodeEntry(t, json.NewDecoder(&out))
@@ -58,7 +58,7 @@ func TestStartupCandidates(t *testing.T) {
 
 func TestStartupEnumerationFailure(t *testing.T) {
 	var out, diag bytes.Buffer
-	err := WriteStartup(&out, &diag, &net.TCPAddr{IP: net.IPv4zero}, false, "test", func() ([]Interface, error) { return nil, errors.New("内部枚举错误") })
+	_, err := WriteStartup(&out, &diag, &net.TCPAddr{IP: net.IPv4zero}, false, "test", func() ([]Interface, error) { return nil, errors.New("内部枚举错误") })
 	if err != nil || out.Len() != 0 || diag.Len() == 0 {
 		t.Fatal("枚举失败行为错误")
 	}
@@ -72,7 +72,7 @@ func TestExplicitUnusableAddressDoesNotProduceConfig(t *testing.T) {
 			if strings.Contains(address, ":") {
 				bound.Zone = "server-interface"
 			}
-			err := WriteStartup(&out, &diag, bound, false, "test", func() ([]Interface, error) {
+			_, err := WriteStartup(&out, &diag, bound, false, "test", func() ([]Interface, error) {
 				t.Fatal("单地址不应枚举网卡")
 				return nil, nil
 			})
@@ -88,7 +88,7 @@ func TestAnonymousStartupConfigurations(t *testing.T) {
 	enum := func() ([]Interface, error) {
 		return []Interface{{Up: true, Addresses: []netip.Addr{netip.MustParseAddr("192.168.1.10"), netip.MustParseAddr("10.8.0.2")}}}, nil
 	}
-	if err := WriteStartup(&out, &diag, &net.TCPAddr{IP: net.IPv4zero, Port: 8080}, false, "", enum); err != nil {
+	if _, err := WriteStartup(&out, &diag, &net.TCPAddr{IP: net.IPv4zero, Port: 8080}, false, "", enum); err != nil {
 		t.Fatal(err)
 	}
 	decoder := json.NewDecoder(&out)

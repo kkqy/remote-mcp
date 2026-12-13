@@ -17,6 +17,7 @@ import (
 
 type Config struct {
 	Listen         string
+	PublicIP       bool
 	Token          string
 	TLSCert        string
 	TLSKey         string
@@ -29,7 +30,7 @@ type Config struct {
 }
 
 func Default() Config {
-	return Config{Listen: "0.0.0.0:8080", MaxBodyBytes: 1 << 20, Transfer: transfer.DefaultConfig(), Execution: execution.DefaultConfig(), Forwarding: forwarding.DefaultConfig(), GUI: gui.DefaultConfig()}
+	return Config{Listen: "0.0.0.0:8080", PublicIP: true, MaxBodyBytes: 1 << 20, Transfer: transfer.DefaultConfig(), Execution: execution.DefaultConfig(), Forwarding: forwarding.DefaultConfig(), GUI: gui.DefaultConfig()}
 }
 
 func Parse(args []string, stderr io.Writer) (Config, error) {
@@ -39,6 +40,7 @@ func Parse(args []string, stderr io.Writer) (Config, error) {
 	fs.SetOutput(io.Discard)
 	var tokenFile, origins string
 	fs.StringVar(&c.Listen, "listen", c.Listen, "Listen IP and port; port 0 selects an available port")
+	fs.BoolVar(&c.PublicIP, "public-ip", c.PublicIP, "Query https://api64.ipify.org at startup for a public IP configuration unless listening on loopback. Disable with --public-ip=false")
 	fs.StringVar(&tokenFile, "token-file", "", "Optional token file; defaults to REMOTE_MCP_TOKEN; allows anonymous access when unset")
 	fs.StringVar(&c.TLSCert, "tls-cert", "", "TLS certificate file")
 	fs.StringVar(&c.TLSKey, "tls-key", "", "TLS private key file")
@@ -72,7 +74,7 @@ func Parse(args []string, stderr io.Writer) (Config, error) {
 		fs.IntVar(&c.GUI.MaxPNGBytes, "gui-max-png-bytes", c.GUI.MaxPNGBytes, "Maximum PNG screenshot size in bytes")
 	}
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: remote-mcp [options]; startup prints an alternative MCP JSON configuration for each IP.")
+		fmt.Fprintln(stderr, "Usage: remote-mcp [options]; choose one reachable OpenCode configuration from the JSON blocks printed at startup.")
 		fs.SetOutput(stderr)
 		fs.PrintDefaults()
 		fs.SetOutput(io.Discard)

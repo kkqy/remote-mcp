@@ -2,11 +2,12 @@
 
 ## 1. 适用范围
 
-涉及 HTTP 接入、工具签名、文件辅助命令、输出游标或资源生命周期的修改必须核对本契约。实现来源为 `internal/server/server.go`、`internal/transfer/{types,tools,manager}.go` 和 `internal/execution/{types,tools,manager}.go`。
+涉及启动配置、HTTP 接入、工具签名、文件辅助命令、输出游标或资源生命周期的修改必须核对本契约。实现来源包括 `internal/config/config.go`、`internal/server/{server,startup,public_ip}.go`、`internal/transfer/{types,tools,manager}.go` 和 `internal/execution/{types,tools,manager}.go`。
 
 ## 2. 签名与入口
 
 - MCP 入口为 `/mcp`，当前协议协商基线为 `2025-11-25`。
+- `remote-mcp --public-ip=false` 关闭默认开启的公网出口查询。此开关不改变监听或鉴权设置。
 - 管理器接口：`New(Config) (*Manager, error)`、`Register(*mcp.Server)`、`Close() error`。
 - 文件工具：`file_stat`、`upload_create/write/finish/cancel`、`download_open/read/close`。
 - 进程工具：`process_start/read/status/stop`。
@@ -33,6 +34,7 @@
 - Windows 进程始终先 `CREATE_SUSPENDED` 创建，成功绑定 Job Object 后再 `ResumeThread`；不能为修复终端而取消进程树回收约束。
 - 启动输出采用 OpenCode 1.x 配置：顶层 `$schema` 为 `https://opencode.ai/config.json`，`mcp.remote-mcp` 下固定 `type: "remote"`、`enabled: true`、`oauth: false`，并包含实际监听器生成的 `url`。不输出旧的 `mcpServers` 或 `type: "http"`，也不生成本地服务的 command。
 - 配置非空 Token 时才包含 `headers.Authorization`；匿名模式完全省略 `headers`。每个 IP 独立完整 JSON，可选一份合并入 OpenCode 配置，其他客户端需转换格式；不把客户端配置格式与 MCP HTTP 传输协议混为一谈。
+- 先输出本机配置并开始提供 HTTP 服务，再查询公网出口。按监听地址族直连 `https://api64.ipify.org` 一次，具体 IP 绑定沿用该源地址，限时 2 秒，随服务取消。请求不携带 MCP 凭据。公网 URL 复用监听器的实际端口、协议及路径，诊断标明出口 IP 并提示可达性未经验证。
 - 服务启动 JSON、普通日志及传输辅助命令文本均为 UTF-8；`scripts/smoke.py` 的文件打开及 subprocess 文本读取必须显式指定 UTF-8。脚本最终成功摘要只在业务、日志检查和清理全部成功后发布。
 
 ## 4. 校验与错误矩阵
@@ -52,6 +54,9 @@
 | 非 UTF-8 输出 | 保留 Base64 原文，文本注明解码状态 |
 | HTTP 断开 | 不自动停止应用进程或终端 |
 | 监听失败 | 不输出成功连接配置 |
+| 关闭公网查询、仅监听回环或监听失败 | 不请求 ipify |
+| 出口 IP 已有本机配置 | 标明对应地址，不重复输出 JSON |
+| 公网查询超时、响应无效或地址族不匹配 | 保留本机配置和服务，诊断不包含凭据或响应正文 |
 | 无论有无 Token | 启动 JSON 明确包含 oauth=false，避免客户端尝试 OAuth |
 | Windows 终端的宿主 stdin/stdout/stderr 被重定向 | 输入输出仍经 ConPTY，shell 不因宿主输入 EOF 提前退出 |
 | 上一终端写入已返回成功或 I/O 错误后再次顺序调用 | 不因上一调用遗留的占用返回 busy |
@@ -66,9 +71,12 @@
 - 边界：CI 捕获宿主标准输出、输入为 EOF 时，Windows 终端仍可持续输入命令；真正达到空闲时限后状态原因为 idle_timeout。
 - 边界：输入等待取消后，后续输入仍须等底层写入实际结束；取消不代表字节未送达，不自动重试。
 - 失败：后台日志超过输出缓冲后，从旧游标读取必须看到 truncated，不能返回看似完整的日志。
-- 失败：启动时有两个网卡地址但仅绑定其中一个，只能输出该地址，不能输出未监听地址或 0.0.0.0。
+- 正常：监听 `0.0.0.0:0` 时，本机与公网配置使用相同的实际分配端口。
+- 边界：仅绑定某张网卡时，本机配置只展示该地址。公网查询可以额外提供相同地址族的出口 IP，不得加入其他网卡或通配地址。
 
 ## 6. 必需验证
+
+公网查询测试使用替身，独立解码每份 JSON，检查去重、地址族、动态端口、鉴权、跳过查询、查询期间服务可用及失败后继续运行。查询请求和诊断不得出现服务 Token。
 
 对应测试入口为 `internal/server/*_test.go`、`internal/config/*_test.go`、文件与执行模块测试以及辅助命令测试。断言要覆盖原目标未损坏、ID 没有重复创建、内存/记录有界、配置可解析、普通日志无 Token、进程树及文件句柄清理。
 
@@ -83,6 +91,10 @@ Windows 终端须在宿主标准输入为 EOF、输出被重定向的独立子�
 Linux 本机运行、Windows 原生运行和两系统四组合构建分别记账。产品只支持 Linux/Windows；没有对应环境时保留未验证状态，不能用模拟终端消除真实平台验收要求。
 
 ## 7. 错误方式与正确方式
+
+错误做法是等待出口查询成功后才接收客户端连接，或把查询成功当作外网连通性验证。
+
+正确做法是独立提供服务和输出公网备选配置，向使用者说明外部映射端口可能与监听端口不同。
 
 错误：Python 以系统默认代码页读取 Go 的 UTF-8 用户输出，在 Windows 上解码失败；或日志检查前就打印成功。程序自身提示改为英文不意味着用户数据可以按本地代码页解码。
 

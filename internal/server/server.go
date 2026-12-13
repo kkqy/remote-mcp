@@ -202,6 +202,10 @@ func (a *App) Close() error {
 
 // Run 的 stdout 仅承载可复制的独立配置对象，监听或证书失败不输出配置。
 func Run(ctx context.Context, c config.Config, out, diagnostics io.Writer) error {
+	return run(ctx, c, out, diagnostics, LocalInterfaces, publicIPTransport)
+}
+
+func run(ctx context.Context, c config.Config, out, diagnostics io.Writer, enumerate Enumerate, newTransport func(string, *net.TCPAddr) *http.Transport) error {
 	app, err := New(c, diagnostics)
 	if err != nil {
 		return err
@@ -229,12 +233,24 @@ func Run(ctx context.Context, c config.Config, out, diagnostics io.Writer) error
 	if tlsConfig != nil {
 		listener = tls.NewListener(listener, tlsConfig)
 	}
-	if err := WriteStartup(out, diagnostics, bound, tlsConfig != nil, c.Token, LocalInterfaces); err != nil {
+	local, err := WriteStartup(out, diagnostics, bound, tlsConfig != nil, c.Token, enumerate)
+	if err != nil {
 		return err
 	}
 	httpServer := &http.Server{Handler: app.Handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	done := make(chan error, 1)
 	go func() { done <- httpServer.Serve(listener) }()
+	if c.PublicIP && !bound.IP.IsLoopback() && (bound.IP.IsUnspecified() || len(local) > 0) {
+		transport := newTransport(network, bound)
+		err := writePublicIP(ctx, out, diagnostics, c, bound, local, transport)
+		// Transport 的拨号可在请求取消后继续，单次查询结束时一起关闭。
+		transport.CloseIdleConnections()
+		if err != nil {
+			httpServer.Close()
+			<-done
+			return err
+		}
+	}
 	select {
 	case err := <-done:
 		if !errors.Is(err, http.ErrServerClosed) {
